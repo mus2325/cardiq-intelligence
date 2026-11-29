@@ -108,7 +108,7 @@ export function Dashboard() {
           <div><dt>Submitted trust rating</dt><dd>{rate(metrics.responseRate)}</dd></div>
           <div><dt>Missing trust feedback</dt><dd>{metrics.missingFeedback} / {metrics.viewed}</dd></div>
         </dl>
-        <p className="fine-print">Trust averages use responses only. Completion and time are prototype decision proxies. The explorer has no checkout.</p>
+        <p className="fine-print">Explanation and scenario engagement count before confirmation. Trust averages use responses only, including eligible ratings after confirmation. Completion and time are prototype decision proxies. The explorer has no checkout.</p>
       </section>
     </div>
     <section className="intel-panel" aria-labelledby="variant-title">
@@ -127,7 +127,7 @@ export function Dashboard() {
     <ExperimentPlan />
     <section className="intel-panel" aria-labelledby="provenance-title">
       <div className="intel-panel-top"><div><h2 id="provenance-title">Data provenance</h2><p>Deterministic simulation · {firstDay} through {lastDay} UTC</p></div></div>
-      <p className="provenance-copy">A seeded generator produces 20 sessions per variant per day. The inputs are illustrative. Local interactions are excluded from this dataset.</p>
+      <p className="provenance-copy">A seeded generator produces 20 sessions per variant per day. The inputs are illustrative. No live randomized experiment is running. Local interactions are excluded from this dataset.</p>
       <details className="simulation-assumptions">
         <summary>View generator assumptions</summary>
         <table className="intel-table">

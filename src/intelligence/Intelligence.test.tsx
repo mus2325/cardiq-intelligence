@@ -29,7 +29,9 @@ it('navigates by keyboard and keeps real local interactions separate from simula
 
   await user.click(inspector)
   const table = within(screen.getByRole('table', { name: 'Event log for this tab' }))
-  expect(table.getAllByRole('row')).toHaveLength(5)
+  expect(table.getAllByRole('row')).toHaveLength(3)
+  expect(table.queryByText('Recommendations viewed')).toBeNull()
+  expect(table.queryByText('Explorer started')).toBeNull()
   expect(table.getByText('4 / 5')).toBeTruthy()
   expect(table.queryByText('Explanation opened')).toBeNull()
 
@@ -96,7 +98,7 @@ it('keeps feedback independent of confirmation and records no result view for in
   await user.click(screen.getByRole('button', { name: 'Submit trust rating' }))
   await user.click(inspector)
   const table = within(screen.getByRole('table', { name: 'Event log for this tab' }))
-  expect(table.getByText('Recommendations viewed')).toBeTruthy()
+  expect(table.queryByText('Recommendations viewed')).toBeNull()
   expect(table.getByText('5 / 5')).toBeTruthy()
   expect(table.queryByText('Demo decision confirmed')).toBeNull()
 })

@@ -32,19 +32,10 @@ export type LocalLog = { session: Session<'demo'>; events: readonly SessionEvent
 export function recordLocal(log: LocalLog | null, interaction: Interaction, now: number): LocalLog {
   if (log?.events.some(event => event.name === interaction.name)) return log
   const session = log?.session ?? { id: 'local-demo', variant: 'demo', startedAt: now }
-  const events = [...log?.events ?? []]
-  const timestamp = Math.max(now, events.at(-1)?.timestamp ?? session.startedAt)
+  const timestamp = Math.max(now, log?.events.at(-1)?.timestamp ?? session.startedAt)
 
-  function add(event: Interaction) {
-    if (events.some(({ name }) => name === event.name)) return
-    const payload = event.name === 'trust_feedback_submitted'
-      ? { name: event.name, rating: event.rating }
-      : { name: event.name }
-    events.push({ ...payload, sessionId: session.id, timestamp })
-  }
-
-  add({ name: 'explorer_started' })
-  if (interaction.name !== 'explorer_started') add({ name: 'recommendation_viewed' })
-  add(interaction)
-  return { session, events }
+  const payload = interaction.name === 'trust_feedback_submitted'
+    ? { name: interaction.name, rating: interaction.rating }
+    : { name: interaction.name }
+  return { session, events: [...log?.events ?? [], { ...payload, sessionId: session.id, timestamp }] }
 }

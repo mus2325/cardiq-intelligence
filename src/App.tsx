@@ -215,6 +215,12 @@ function Explorer({ active, log, localReset, record }: {
     setNoFee(false)
   }
 
+  function recordExposure(engagement?: 'explanation_opened' | 'scenario_inspected') {
+    record({ name: 'explorer_started' })
+    record({ name: 'recommendation_viewed' })
+    if (engagement) record({ name: engagement })
+  }
+
   const canRecordResults = !!comparison && !zeroSpend
   return <main id={active ? 'main' : undefined} className="shell" hidden={!active}>
       <section className="hero" aria-labelledby="hero-title">
@@ -268,7 +274,7 @@ function Explorer({ active, log, localReset, record }: {
             <p id="live-results-note" className="fine-print live-results-note">Recommendations update as you edit.</p>
             <button type="button" className="compare flex w-full items-center justify-center gap-2"
               aria-describedby="live-results-note" onClick={() => {
-                if (canRecordResults) record({ name: 'recommendation_viewed' })
+                if (canRecordResults) recordExposure()
                 resultsHeading.current?.focus()
               }}>
               Jump to results <ArrowRight size={17} aria-hidden="true" />
@@ -303,9 +309,9 @@ function Explorer({ active, log, localReset, record }: {
                 </dl>
                 <ScenarioValues result={winner} />
               </article>
-              <Breakdown result={winner} onOpen={() => record({ name: 'explanation_opened' })} />
+              <Breakdown result={winner} onOpen={() => recordExposure('explanation_opened')} />
             </>}
-            {comparison && <ScenarioSummary comparison={comparison} inspect={canRecordResults ? () => record({ name: 'scenario_inspected' }) : undefined} />}
+            {comparison && <ScenarioSummary comparison={comparison} inspect={canRecordResults ? () => recordExposure('scenario_inspected') : undefined} />}
             {comparison ? <ol start={winner ? 2 : 1} aria-label={winner ? 'Runner-up cards' : zeroSpend ? 'Cards at zero spending' : 'Base-case comparison'} className="runner-list">
               {comparisons.map(result => <li key={result.card.id}>
                 <div className="runner-main flex items-center justify-between gap-3">
@@ -313,7 +319,7 @@ function Explorer({ active, log, localReset, record }: {
                   <div className="runner-value"><strong>{usd(result.netCents)}</strong><span>Net per year</span></div>
                 </div>
                 <ScenarioValues result={result} />
-                <Breakdown result={result} onOpen={canRecordResults ? () => record({ name: 'explanation_opened' }) : undefined} />
+                <Breakdown result={result} onOpen={canRecordResults ? () => recordExposure('explanation_opened') : undefined} />
               </li>)}
             </ol> : valid ? <div className="empty-state">
               <h4>No matching cards</h4>

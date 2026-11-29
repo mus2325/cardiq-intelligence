@@ -1,23 +1,30 @@
-import { eventNames, type EventName, type Session, type SessionEvent, type Variant } from './events'
+import { eventNames, type Session, type SessionEvent, type Variant } from './events'
 
 export type Filters = { variant: 'all' | Variant; from: string; to: string }
 type Rate = { numerator: number; denominator: number; value: number | null }
 const dayMs = 86_400_000
+const maxTimestamp = 8.64e15
+export const sessionDurationMs = 30 * 60_000
 
 function validTime(value: number) {
-  return Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15
+  return Number.isSafeInteger(value) && value >= 0 && value <= maxTimestamp
 }
 
 function utcDay(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
-  const time = Date.parse(value)
-  return validTime(time) && new Date(time).toISOString().slice(0, 10) === value ? time : null
+  const match = /^(\d{4}|[1-9]\d{4,5}|\+\d{6})(-\d{2}-\d{2})$/.exec(value)
+  if (!match) return null
+  const [, year, monthDay] = match
+  const isoYear = year.length === 4 || year.startsWith('+') ? year : `+${year.padStart(6, '0')}`
+  const isoDay = isoYear + monthDay
+  const time = Date.parse(`${isoDay}T00:00:00.000Z`)
+  return validTime(time) && new Date(time).toISOString().startsWith(`${isoDay}T`) ? time : null
 }
 
 export function dateWindow({ from, to }: Filters) {
   const start = from ? utcDay(from) : 0
-  const end = to ? utcDay(to) : 8.64e15
-  return start === null || end === null || start > end ? null : { start, end: end + (to ? dayMs : 1) }
+  const endDay = to ? utcDay(to) : maxTimestamp
+  if (start === null || endDay === null || start > endDay) return null
+  return { start, endInclusive: Math.min(maxTimestamp, endDay + dayMs - 1) }
 }
 
 function rate(numerator: number, denominator: number): Rate {
@@ -33,7 +40,7 @@ export function summarize(
   const selected = new Map<string, Session<Variant>>()
   if (window) {
     for (const session of sessions) {
-      if (validTime(session.startedAt) && session.startedAt >= window.start && session.startedAt < window.end &&
+      if (validTime(session.startedAt) && session.startedAt >= window.start && session.startedAt <= window.endInclusive &&
           (filters.variant === 'all' || filters.variant === session.variant) && !selected.has(session.id)) {
         selected.set(session.id, session)
       }
@@ -43,7 +50,9 @@ export function summarize(
   const grouped = new Map<string, SessionEvent[]>()
   for (const event of events) {
     const session = selected.get(event.sessionId)
-    if (!session || !validTime(event.timestamp) || event.timestamp < session.startedAt || !eventNames.includes(event.name)) continue
+    if (!session || !validTime(event.timestamp) || event.timestamp < session.startedAt ||
+        event.timestamp > Math.min(maxTimestamp, session.startedAt + sessionDurationMs) ||
+        !eventNames.includes(event.name)) continue
     if (event.name === 'trust_feedback_submitted' && (!Number.isInteger(event.rating) || event.rating < 1 || event.rating > 5)) continue
     const group = grouped.get(event.sessionId) ?? []
     group.push(event)
@@ -58,26 +67,24 @@ export function summarize(
   const durations: number[] = []
 
   for (const [id, group] of grouped) {
-    group.sort((a, b) => a.timestamp - b.timestamp || eventNames.indexOf(a.name) - eventNames.indexOf(b.name))
-    const first = new Map<EventName, SessionEvent>()
-    for (const event of group) {
-      if (first.has(event.name)) continue
-      if (event.name === 'explorer_started') {
-        if (event.timestamp === selected.get(id)?.startedAt) first.set(event.name, event)
-      } else if (first.has(event.name === 'recommendation_viewed' ? 'explorer_started' : 'recommendation_viewed')) {
-        first.set(event.name, event)
-      }
-    }
-
-    const start = first.get('explorer_started')
+    group.sort((a, b) => a.timestamp - b.timestamp)
+    const start = group.find(event => event.name === 'explorer_started' && event.timestamp === selected.get(id)?.startedAt)
     if (!start) continue
     started++
-    if (first.has('recommendation_viewed')) viewed++
-    if (first.has('explanation_opened')) explained++
-    if (first.has('scenario_inspected')) inspected++
-    const decision = first.get('decision_confirmed')
+
+    const view = group.find(event => event.name === 'recommendation_viewed' && event.timestamp >= start.timestamp)
+    if (!view) continue
+    viewed++
+
+    const decision = group.find(event => event.name === 'decision_confirmed' && event.timestamp >= view.timestamp)
+    // Same-millisecond exploration cannot be established as preceding confirmation.
+    const isPreDecision = (event: SessionEvent) =>
+      event.timestamp >= view.timestamp && (!decision || event.timestamp < decision.timestamp)
+    if (group.some(event => event.name === 'explanation_opened' && isPreDecision(event))) explained++
+    if (group.some(event => event.name === 'scenario_inspected' && isPreDecision(event))) inspected++
     if (decision) durations.push((decision.timestamp - start.timestamp) / 1000)
-    const feedback = first.get('trust_feedback_submitted')
+
+    const feedback = group.find(event => event.name === 'trust_feedback_submitted' && event.timestamp >= view.timestamp)
     if (feedback?.name === 'trust_feedback_submitted') ratings.push(feedback.rating)
   }
 
