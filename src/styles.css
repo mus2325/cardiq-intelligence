@@ -86,10 +86,6 @@ nav a:hover, .site-footer a:hover { text-decoration: underline; }
 .breakdown summary::-webkit-details-marker { display: none; }
 .breakdown[open] summary svg { transform: rotate(180deg); }
 .breakdown-content { padding: 0 0 11px; }
-.breakdown table { width: 100%; margin-top: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
-.breakdown th, .breakdown td { border-bottom: 1px solid var(--border); padding: 5px 2px; text-align: right; }
-.breakdown th:first-child { text-align: left; }
-.breakdown .formula { margin-top: 8px; color: #245744; font-weight: 600; }
 .runner-list li { border-top: 1px solid var(--border); padding-top: 11px; }
 .runner-list summary { min-height: 30px; font-size: 12px; }
 .runner-value { flex: none; font-size: 14px; }
@@ -122,3 +118,21 @@ nav a:hover, .site-footer a:hover { text-decoration: underline; }
 .result-disclosure a { text-decoration: underline; text-underline-offset: 2px; }
 .live-results-note { margin-top: 0; margin-bottom: 8px; }
 .empty-state + .runner-list { margin-top: 10px; }
+
+.scenario-summary { margin-block: 13px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #f8faf6; }
+.scenario-summary h4, .breakdown-content h5 { color: #254e3e; font-size: 13px; font-weight: 750; }
+.scenario-summary p, .scenario-leaders { color: var(--muted); font-size: 12px; margin-top: 5px; }
+.scenario-leaders > div { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 8px; padding: 4px 0; }
+.scenario-leaders dt, .category-breakdown strong { font-weight: 750; }
+.scenario-values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 9px; font-size: 11px; color: var(--muted); }
+.scenario-values > div { background: #f2f6f0; border-radius: 6px; padding: 4px 6px; }
+.scenario-values dd { color: #254e3e; font-weight: 750; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.breakdown-content h5 { margin: 10px 0 5px; }
+.category-breakdown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; font-size: 12px; }
+.category-breakdown > li, .scenario-formulas > li { border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
+.category-breakdown > li > span { display: block; }
+.scenario-formulas { display: grid; gap: 5px; font-size: 12px; }
+.empty-state a { color: #285e49; font-size: 13px; text-decoration: underline; justify-self: start; }
+@media (max-width: 380px) {
+  .category-breakdown { grid-template-columns: minmax(0, 1fr); }
+}

@@ -15,6 +15,7 @@ export const cards: readonly Card[] = [
     name: 'Verdant Everyday',
     theme: 'forest',
     annualFeeCents: 0,
+    constraints: { groceries: { kind: 'capped', annualCapCents: 600000, fallbackRate: 1 } },
     rates: { groceries: 4, dining: 3, travel: 1, transport: 2, shopping: 1, other: 1 },
   },
   {
@@ -22,6 +23,7 @@ export const cards: readonly Card[] = [
     name: 'Waypoint Reserve',
     theme: 'ink',
     annualFeeCents: 9500,
+    redemptionBps: { low: 7000, base: 10000, high: 13500 },
     rates: { groceries: 2, dining: 4, travel: 6, transport: 2, shopping: 1, other: 1 },
   },
   {
@@ -36,6 +38,10 @@ export const cards: readonly Card[] = [
     name: 'Lumen Market',
     theme: 'plum',
     annualFeeCents: 4900,
+    constraints: {
+      shopping: { kind: 'capped', annualCapCents: 240000, fallbackRate: 1 },
+      other: { kind: 'excluded' },
+    },
     rates: { groceries: 3, dining: 2, travel: 1, transport: 1, shopping: 5, other: 1.5 },
   },
 ]
