@@ -5,7 +5,7 @@ import {
   Utensils, Wallet,
 } from 'lucide-react'
 import { cards, demoSpending } from './data/fixtures'
-import { categories, parseMonthlySpend, rankCards, type Card, type Category, type Spending } from './engine/rewards'
+import { categories, classifyMonthlySpend, compareScenarios, type Card, type Category, type Spending } from './engine/rewards'
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const usd = (cents: number) => money.format(cents / 100)
@@ -20,24 +20,67 @@ function CardArt({ card, hero = false }: { card: Card, hero?: boolean }) {
   </div>
 }
 
-type Result = ReturnType<typeof rankCards>[number]
+type Comparison = ReturnType<typeof compareScenarios>
+type Result = Comparison['results'][number]
+const scenarioLabel = { low: 'Low', base: 'Base', high: 'High' }
+const redemptionPercent = (bps: number) => `${bps / 100}%`
+
+function ScenarioValues({ result }: { result: Result }) {
+  return <dl className="scenario-values" aria-label="Net annual value by scenario">
+    <div><dt>Low</dt><dd>{usd(result.low.netCents)}</dd></div>
+    <div><dt>Base</dt><dd>{usd(result.netCents)}</dd></div>
+    <div><dt>High</dt><dd>{usd(result.high.netCents)}</dd></div>
+  </dl>
+}
+
+function ScenarioSummary({ comparison }: { comparison: Comparison }) {
+  const { cases, stability } = comparison
+  const contenders = comparison.results.filter(result =>
+    cases.some(({ leaders }) => leaders.some(leader => leader.card.id === result.card.id)),
+  )
+  const variableContenders = contenders.filter(result => result.low.grossCents !== result.high.grossCents)
+  return <section className="scenario-summary" aria-labelledby="stability-title">
+    <h4 id="stability-title">{stability === 'stable' ? 'Stable across these scenarios' : stability === 'changes' ? 'Leaders change across scenarios' : 'Tied across these scenarios'}</h4>
+    <p>We hold your spending and fees fixed and vary synthetic redemption value. These are scenario estimates, with no guaranteed bounds.</p>
+    <dl className="scenario-leaders">
+      {cases.map(({ scenario, leaders }) => <div key={scenario}>
+        <dt>{scenarioLabel[scenario]}</dt>
+        <dd>{leaders.map(({ card }) => card.name).join(' / ')} · {usd(leaders[0].netCents)}{leaders.length > 1 && ' (tie)'}</dd>
+      </div>)}
+    </dl>
+    {variableContenders.map(result => <p key={result.card.id}>
+      {result.card.name} redeems at {redemptionPercent(result.low.redemptionBps)} in the low case and {redemptionPercent(result.high.redemptionBps)} in the high case.
+      Its rewards move from {usd(result.low.grossCents)} to {usd(result.high.grossCents)} before the fixed {usd(result.card.annualFeeCents)} fee.
+    </p>)}
+    {cases.some(({ leaders }) => leaders.length > 1) && <p>Cards that display the same leading value share the lead. The list is ordered by exact value, then lower fee and card ID.</p>}
+  </section>
+}
 
 function Breakdown({ result }: { result: Result }) {
   return <details className="breakdown">
     <summary className="flex items-center justify-between gap-2">Why this card? <ChevronDown size={17} aria-hidden="true" /></summary>
     <div className="breakdown-content">
       <p>{result.topCategory
-        ? `${result.topCategory.label} contributes the most, at ${usd(result.topCategory.rewardCents)} per year at a ${result.topCategory.rate}% rate.`
-        : 'This spending profile earns no rewards on this card.'}</p>
-      <table>
-        <caption className="sr-only">Annual rewards calculation for {result.card.name}</caption>
-        <thead><tr><th scope="col">Category</th><th scope="col">Annual spend</th><th scope="col">Rate</th><th scope="col">Rewards</th></tr></thead>
-        <tbody>{result.breakdown.map(row => <tr key={row.category}>
-          <th scope="row">{row.label}</th><td>{usd(row.annualSpendCents)}</td><td>{row.rate}%</td><td>{usd(row.rewardCents)}</td>
-        </tr>)}</tbody>
-      </table>
-      <p className="formula">{usd(result.grossCents)} rewards − {usd(result.card.annualFeeCents)} fee = <strong>{usd(result.netCents)}</strong> net per year</p>
-      <p className="fine-print">The estimate assumes uncapped rates and full eligibility for synthetic rewards. The total can differ from the sum of displayed category amounts due to rounding.</p>
+        ? `${result.topCategory.label} contributes the most in the base case, at ${usd(result.topCategory.rewardCents)} per year.`
+        : 'This spending profile earns no base-case rewards on this card.'}</p>
+      <h5>Base-case category calculation</h5>
+      <ul className="category-breakdown" aria-label="Base-case category rewards">
+        {result.breakdown.map(row => <li key={row.category}>
+          <strong>{row.label} · {usd(row.rewardCents)}</strong>
+          <span>{usd(row.annualSpendCents)} annual spend · {usd(row.eligibleCents)} eligible</span>
+          {row.rule?.kind === 'excluded' ? <span>Excluded · earns $0.00</span> : <>
+            <span>{usd(row.headlineCents)} at {row.rate}% → {usd(row.headlineRewardCents)} at base redemption</span>
+            {row.rule?.kind === 'capped' && <span>{usd(row.rule.annualCapCents)} annual bonus spend cap · {usd(row.fallbackCents)} above cap at {row.fallbackRate}% → {usd(row.fallbackRewardCents)}</span>}
+          </>}
+        </li>)}
+      </ul>
+      <h5>Redemption and annual fee</h5>
+      <ul className="scenario-formulas" aria-label="Net annual value equations">
+        {([{ label: 'Low', score: result.low }, { label: 'Base', score: result }, { label: 'High', score: result.high }]).map(({ label, score }) =>
+          <li key={label}><strong>{label} ({redemptionPercent(score.redemptionBps)})</strong> · {usd(score.grossCents)} rewards − {usd(result.card.annualFeeCents)} fee = <strong>{usd(score.netCents)}</strong> net</li>,
+        )}
+      </ul>
+      <p className="fine-print">The redemption multiplier applies to earned rewards only. Totals can differ from displayed category amounts due to rounding.</p>
     </div>
   </details>
 }
@@ -45,21 +88,41 @@ function Breakdown({ result }: { result: Result }) {
 export function App() {
   const [inputs, setInputs] = useState(demoInputs)
   const [noFee, setNoFee] = useState(false)
+  const spendingInputs = useRef<Partial<Record<Category, HTMLInputElement | null>>>({})
   const resultsHeading = useRef<HTMLHeadingElement>(null)
-  const amounts = categories.map(([key]) => parseMonthlySpend(inputs[key]))
-  const valid = amounts.every(amount => amount !== null)
-  const empty = categories.every(([key]) => inputs[key] === '')
-  const spending = Object.fromEntries(categories.map(([key], index) => [key, amounts[index] ?? 0])) as Spending
-  const total = Object.values(spending).reduce((sum, amount) => sum + amount, 0)
+  const amounts = categories.map(([key]) => classifyMonthlySpend(inputs[key]))
+  const invalid = amounts.some(amount => amount.kind === 'invalid')
+  const unknown = amounts.some(amount => amount.kind === 'unknown')
+  const valid = !invalid && !unknown
+  const firstAttentionIndex = amounts.findIndex(amount => amount.kind === (invalid ? 'invalid' : 'unknown'))
+  const firstAttentionCategory = categories[firstAttentionIndex]?.[0]
+  let comparison: Comparison | undefined
+  let total = 0
+  if (valid) {
+    const spending = Object.fromEntries(categories.flatMap(([key], index) => {
+      const amount = amounts[index]
+      return amount.kind === 'known' ? [[key, amount.cents]] : []
+    })) as Spending
+    total = Object.values(spending).reduce((sum, amount) => sum + amount, 0)
+    const availableCards = cards.filter(card => !noFee || card.annualFeeCents === 0)
+    if (availableCards.length > 0) comparison = compareScenarios(availableCards, spending)
+  }
   const zeroSpend = valid && total === 0
-  const results = valid ? rankCards(cards.filter(card => !noFee || card.annualFeeCents === 0), spending) : []
-  const winner = zeroSpend ? undefined : results[0]
-  const comparisons = winner ? results.slice(1) : results
-  const status = zeroSpend
-    ? `Zero spending. No-fee cards tie at $0.00 net per year.${noFee ? ' Only no-fee cards are shown.' : ' Cards with fees have negative net value equal to the fee charged.'}`
-    : winner
-      ? `${winner.card.name} leads with ${usd(winner.netCents)} estimated net annual value. ${results.length} cards ranked.`
-      : 'Complete the spending fields to compare.'
+  const baseLeaders = comparison?.cases[1].leaders ?? []
+  const winner = !zeroSpend && baseLeaders.length === 1 ? comparison?.results[0] : undefined
+  const comparisons = comparison?.results.slice(winner ? 1 : 0) ?? []
+  let status = invalid
+    ? 'Fix invalid spending amounts to compare.'
+    : 'Enter the missing spending amounts to compare. Use 0 for categories with no spending.'
+  if (valid && !comparison) {
+    status = 'No cards match the annual fee filter. Clear the filter to compare cards.'
+  } else if (zeroSpend) {
+    status = `Zero spending. Any card without an annual fee has $0.00 net value per year.${noFee ? ' Only no-fee cards are shown.' : ' Cards with fees have negative net value equal to the fee charged.'}`
+  } else if (winner) {
+    status = `${winner.card.name} leads with ${usd(winner.netCents)} estimated base-case net annual value. ${comparison?.stability === 'stable' ? 'Stable across these scenarios.' : 'Leaders change across scenarios.'}`
+  } else if (baseLeaders.length > 1) {
+    status = `Base-case tie at ${usd(baseLeaders[0].netCents)}. ${baseLeaders.map(({ card }) => card.name).join(' and ')} share the lead.`
+  }
 
   function reset() {
     setInputs(demoInputs)
@@ -105,15 +168,18 @@ export function App() {
             <div className="spend-fields grid grid-cols-1 gap-4 sm:grid-cols-2">
               {categories.map(([key, label], index) => {
                 const Icon = icons[key]
-                const error = amounts[index] === null
+                const error = amounts[index].kind === 'invalid'
+                const missing = amounts[index].kind === 'unknown'
                 return <div key={key}>
                   <label htmlFor={key} className="flex items-center gap-2"><Icon size={16} aria-hidden="true" /> {label}</label>
                   <div className="money-input">
                     <span aria-hidden="true">$</span>
                     <input id={key} type="text" inputMode="decimal" autoComplete="off" value={inputs[key]}
-                      aria-invalid={error} aria-describedby={error ? `${key}-error` : 'spending-units'}
+                      ref={element => { spendingInputs.current[key] = element }}
+                      aria-invalid={error} aria-describedby={error ? `${key}-error` : missing ? `${key}-unknown` : 'spending-units'}
                       onChange={event => setInputs({ ...inputs, [key]: event.target.value })} />
                   </div>
+                  {missing && <p className="fine-print" id={`${key}-unknown`}>Unknown. Enter an amount or 0.</p>}
                   {error && <p className="field-error" id={`${key}-error`}>Enter 0 to 1,000,000 with up to 2 decimal places.</p>}
                 </div>
               })}
@@ -131,13 +197,17 @@ export function App() {
           <section className="panel results-panel" aria-labelledby="results-title">
             <div className="panel-heading">
               <h3 id="results-title" tabIndex={-1} ref={resultsHeading}>Ranked recommendations</h3>
-              <p>By estimated net annual value</p>
+              <p>By estimated base-case net annual value</p>
               <p className="result-disclosure">Estimates, not financial advice. <a href="#methodology">View assumptions</a></p>
             </div>
             <p className="sr-only" role="status">{status}</p>
-            {zeroSpend && <div className="empty-state">
+            {zeroSpend && comparison && <div className="empty-state">
               <h4>Zero-spend comparison</h4>
-              <p>All cards earn $0.00 in annual rewards. No-fee cards tie at $0.00 net per year. For cards with an annual fee, the net value is $0.00 minus the fee.</p>
+              <p>All cards earn $0.00 in annual rewards. Any card without an annual fee has $0.00 net value per year. For cards with an annual fee, the net value is $0.00 minus the fee.</p>
+            </div>}
+            {baseLeaders.length > 1 && !zeroSpend && <div className="empty-state">
+              <h4>Base-case tie</h4>
+              <p>{baseLeaders.map(({ card }) => card.name).join(' / ')} share the displayed lead at {usd(baseLeaders[0].netCents)} net per year.</p>
             </div>}
             {winner && <>
               <article className="winner">
@@ -150,21 +220,31 @@ export function App() {
                   <div><dt>Annual rewards</dt><dd>{usd(winner.grossCents)}</dd></div>
                   <div><dt>Annual fee</dt><dd>{usd(winner.card.annualFeeCents)}</dd></div>
                 </dl>
+                <ScenarioValues result={winner} />
               </article>
               <Breakdown result={winner} />
             </>}
-            {valid ? <ol start={winner ? 2 : 1} aria-label={winner ? 'Runner-up cards' : 'Cards at zero spending'} className="runner-list">
+            {comparison && <ScenarioSummary comparison={comparison} />}
+            {comparison ? <ol start={winner ? 2 : 1} aria-label={winner ? 'Runner-up cards' : zeroSpend ? 'Cards at zero spending' : 'Base-case comparison'} className="runner-list">
               {comparisons.map(result => <li key={result.card.id}>
                 <div className="runner-main flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3"><CardArt card={result.card} /><div><h4>{result.card.name}</h4><p>{usd(result.card.annualFeeCents)} annual fee</p></div></div>
                   <div className="runner-value"><strong>{usd(result.netCents)}</strong><span>Net per year</span></div>
                 </div>
+                <ScenarioValues result={result} />
                 <Breakdown result={result} />
               </li>)}
-            </ol> : <div className="empty-state">
+            </ol> : valid ? <div className="empty-state">
+              <h4>No matching cards</h4>
+              <p>Clear the no-annual-fee filter to compare cards.</p>
+            </div> : <div className="empty-state">
               <Wallet size={27} aria-hidden="true" />
-              <h4>{empty ? 'Enter monthly spending' : 'Check your spending amounts'}</h4>
-              <p>Use a valid dollar amount in each category. Enter 0 for any category without spending.</p>
+              <h4>{invalid ? 'Check your spending amounts' : 'Enter missing spending amounts'}</h4>
+              <p>{invalid ? 'Correct the highlighted amounts.' : 'Blank amounts are unknown.'} Enter a monthly amount in each category, or 0 for categories with no spending.</p>
+              {firstAttentionCategory && <button type="button" className="return-to-spend"
+                onClick={() => spendingInputs.current[firstAttentionCategory]?.focus()}>
+                Go to the first {invalid ? 'invalid' : 'missing'} amount
+              </button>}
             </div>}
           </section>
         </div>
@@ -174,8 +254,8 @@ export function App() {
         <div className="method-icon"><Info size={21} aria-hidden="true" /></div>
         <div>
           <h2 id="method-title">How the estimate works</h2>
-          <p>We multiply monthly spending by 12, apply each category’s cashback-equivalent percentage, and add the rewards. Then we subtract the annual fee. Ties favor the lower annual fee, followed by the card’s stable ID.</p>
-          <p>Rates are uncapped and assume full eligibility for synthetic rewards. Percentages are a simplified cashback equivalent. Actual redemption values can vary.</p>
+          <p>We multiply monthly spending by 12. Excluded categories earn zero. Eligible spending earns the headline rate up to the annual bonus spend cap, and any excess earns the fallback rate.</p>
+          <p>We hold spending constant in all three scenarios. The synthetic redemption multiplier adjusts rewards before subtracting the annual fee once. We assume full repayment with no interest. Scenario values illustrate the tested assumptions and do not represent statistical confidence intervals.</p>
           <p className="disclosures"><strong>Estimates, not financial advice.</strong> <strong>Does not assess eligibility or credit approval.</strong> All cards and example amounts are fictional.</p>
         </div>
       </section>
