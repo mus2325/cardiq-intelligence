@@ -88,11 +88,14 @@ function Breakdown({ result }: { result: Result }) {
 export function App() {
   const [inputs, setInputs] = useState(demoInputs)
   const [noFee, setNoFee] = useState(false)
+  const spendingInputs = useRef<Partial<Record<Category, HTMLInputElement | null>>>({})
   const resultsHeading = useRef<HTMLHeadingElement>(null)
   const amounts = categories.map(([key]) => classifyMonthlySpend(inputs[key]))
   const invalid = amounts.some(amount => amount.kind === 'invalid')
   const unknown = amounts.some(amount => amount.kind === 'unknown')
   const valid = !invalid && !unknown
+  const firstAttentionIndex = amounts.findIndex(amount => amount.kind === (invalid ? 'invalid' : 'unknown'))
+  const firstAttentionCategory = categories[firstAttentionIndex]?.[0]
   let comparison: Comparison | undefined
   let total = 0
   if (valid) {
@@ -101,7 +104,8 @@ export function App() {
       return amount.kind === 'known' ? [[key, amount.cents]] : []
     })) as Spending
     total = Object.values(spending).reduce((sum, amount) => sum + amount, 0)
-    comparison = compareScenarios(cards.filter(card => !noFee || card.annualFeeCents === 0), spending)
+    const availableCards = cards.filter(card => !noFee || card.annualFeeCents === 0)
+    if (availableCards.length > 0) comparison = compareScenarios(availableCards, spending)
   }
   const zeroSpend = valid && total === 0
   const baseLeaders = comparison?.cases[1].leaders ?? []
@@ -110,8 +114,10 @@ export function App() {
   let status = invalid
     ? 'Fix invalid spending amounts to compare.'
     : 'Enter the missing spending amounts to compare. Use 0 for categories with no spending.'
-  if (zeroSpend) {
-    status = `Zero spending. No-fee cards tie at $0.00 net per year.${noFee ? ' Only no-fee cards are shown.' : ' Cards with fees have negative net value equal to the fee charged.'}`
+  if (valid && !comparison) {
+    status = 'No cards match the annual fee filter. Clear the filter to compare cards.'
+  } else if (zeroSpend) {
+    status = `Zero spending. Any card without an annual fee has $0.00 net value per year.${noFee ? ' Only no-fee cards are shown.' : ' Cards with fees have negative net value equal to the fee charged.'}`
   } else if (winner) {
     status = `${winner.card.name} leads with ${usd(winner.netCents)} estimated base-case net annual value. ${comparison?.stability === 'stable' ? 'Stable across these scenarios.' : 'Leaders change across scenarios.'}`
   } else if (baseLeaders.length > 1) {
@@ -169,6 +175,7 @@ export function App() {
                   <div className="money-input">
                     <span aria-hidden="true">$</span>
                     <input id={key} type="text" inputMode="decimal" autoComplete="off" value={inputs[key]}
+                      ref={element => { spendingInputs.current[key] = element }}
                       aria-invalid={error} aria-describedby={error ? `${key}-error` : missing ? `${key}-unknown` : 'spending-units'}
                       onChange={event => setInputs({ ...inputs, [key]: event.target.value })} />
                   </div>
@@ -194,9 +201,9 @@ export function App() {
               <p className="result-disclosure">Estimates, not financial advice. <a href="#methodology">View assumptions</a></p>
             </div>
             <p className="sr-only" role="status">{status}</p>
-            {zeroSpend && <div className="empty-state">
+            {zeroSpend && comparison && <div className="empty-state">
               <h4>Zero-spend comparison</h4>
-              <p>All cards earn $0.00 in annual rewards. No-fee cards tie at $0.00 net per year. For cards with an annual fee, the net value is $0.00 minus the fee.</p>
+              <p>All cards earn $0.00 in annual rewards. Any card without an annual fee has $0.00 net value per year. For cards with an annual fee, the net value is $0.00 minus the fee.</p>
             </div>}
             {baseLeaders.length > 1 && !zeroSpend && <div className="empty-state">
               <h4>Base-case tie</h4>
@@ -218,7 +225,7 @@ export function App() {
               <Breakdown result={winner} />
             </>}
             {comparison && <ScenarioSummary comparison={comparison} />}
-            {valid ? <ol start={winner ? 2 : 1} aria-label={winner ? 'Runner-up cards' : zeroSpend ? 'Cards at zero spending' : 'Base-case comparison'} className="runner-list">
+            {comparison ? <ol start={winner ? 2 : 1} aria-label={winner ? 'Runner-up cards' : zeroSpend ? 'Cards at zero spending' : 'Base-case comparison'} className="runner-list">
               {comparisons.map(result => <li key={result.card.id}>
                 <div className="runner-main flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3"><CardArt card={result.card} /><div><h4>{result.card.name}</h4><p>{usd(result.card.annualFeeCents)} annual fee</p></div></div>
@@ -227,11 +234,17 @@ export function App() {
                 <ScenarioValues result={result} />
                 <Breakdown result={result} />
               </li>)}
-            </ol> : <div className="empty-state">
+            </ol> : valid ? <div className="empty-state">
+              <h4>No matching cards</h4>
+              <p>Clear the no-annual-fee filter to compare cards.</p>
+            </div> : <div className="empty-state">
               <Wallet size={27} aria-hidden="true" />
               <h4>{invalid ? 'Check your spending amounts' : 'Enter missing spending amounts'}</h4>
               <p>{invalid ? 'Correct the highlighted amounts.' : 'Blank amounts are unknown.'} Enter a monthly amount in each category, or 0 for categories with no spending.</p>
-              <a href={`#${categories[amounts.findIndex(amount => amount.kind === (invalid ? 'invalid' : 'unknown'))][0]}`}>Go to the first {invalid ? 'invalid' : 'missing'} amount</a>
+              {firstAttentionCategory && <button type="button" className="return-to-spend"
+                onClick={() => spendingInputs.current[firstAttentionCategory]?.focus()}>
+                Go to the first {invalid ? 'invalid' : 'missing'} amount
+              </button>}
             </div>}
           </section>
         </div>

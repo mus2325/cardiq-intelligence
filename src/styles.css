@@ -132,7 +132,7 @@ nav a:hover, .site-footer a:hover { text-decoration: underline; }
 .category-breakdown > li, .scenario-formulas > li { border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
 .category-breakdown > li > span { display: block; }
 .scenario-formulas { display: grid; gap: 5px; font-size: 12px; }
-.empty-state a { color: #285e49; font-size: 13px; text-decoration: underline; justify-self: start; }
+.return-to-spend { text-align: left; color: #285e49; font-size: 13px; text-decoration: underline; justify-self: start; }
 @media (max-width: 380px) {
   .category-breakdown { grid-template-columns: minmax(0, 1fr); }
 }

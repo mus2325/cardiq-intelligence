@@ -30,7 +30,7 @@ describe('rewards explorer', () => {
       ['Lumen Market', '-$49.00'],
       ['Waypoint Reserve', '-$95.00'],
     ])
-    expect(screen.getByRole('status').textContent).toContain('No-fee cards tie at $0.00')
+    expect(screen.getByRole('status').textContent).toContain('Any card without an annual fee has $0.00 net value')
     expect(screen.getByRole('status').textContent).toContain('negative net value')
 
     await user.click(screen.getByRole('checkbox', { name: 'Only show cards with no annual fee' }))
@@ -75,7 +75,6 @@ it('blocks unknown and invalid fields separately and resumes on explicit zero', 
   await user.clear(groceries)
   expect(groceries.getAttribute('aria-invalid')).toBe('false')
   expect(screen.getByRole('heading', { name: 'Enter missing spending amounts' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Go to the first missing amount' }).getAttribute('href')).toBe('#groceries')
   expect(screen.queryByText('TOP MATCH')).toBeNull()
 
   await user.type(groceries, '-1')
@@ -111,4 +110,29 @@ it('shows a base-case tie when displayed values match without designating a top 
   expect(screen.getByRole('heading', { name: 'Base-case tie' })).toBeTruthy()
   expect(screen.getByRole('status').textContent).toContain('Base-case tie at $0.00')
   expect(screen.queryByText('TOP MATCH')).toBeNull()
+})
+
+it.each([
+  { state: 'missing', target: 'Dining', activation: '{Enter}' },
+  { state: 'invalid', target: 'Travel', activation: ' ' },
+])('returns keyboard focus to the first $state amount', async ({ state, target, activation }) => {
+  const user = userEvent.setup()
+  render(<App />)
+
+  await user.clear(screen.getByRole('textbox', { name: 'Dining' }))
+  const spendingInput = screen.getByRole('textbox', { name: target })
+  if (state === 'invalid') {
+    await user.clear(spendingInput)
+    await user.type(spendingInput, '-1')
+  }
+
+  const jump = screen.getByRole('button', { name: 'Jump to results' })
+  jump.focus()
+  await user.keyboard('{Enter}')
+  await user.tab()
+  await user.tab()
+  const returnButton = screen.getByRole('button', { name: `Go to the first ${state} amount` })
+  expect(document.activeElement).toBe(returnButton)
+  await user.keyboard(activation)
+  expect(document.activeElement).toBe(spendingInput)
 })
