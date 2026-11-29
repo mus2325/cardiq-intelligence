@@ -51,8 +51,15 @@ export function App() {
   const empty = categories.every(([key]) => inputs[key] === '')
   const spending = Object.fromEntries(categories.map(([key], index) => [key, amounts[index] ?? 0])) as Spending
   const total = Object.values(spending).reduce((sum, amount) => sum + amount, 0)
-  const results = valid && total > 0 ? rankCards(cards.filter(card => !noFee || card.annualFeeCents === 0), spending) : []
-  const [winner, ...runnersUp] = results
+  const zeroSpend = valid && total === 0
+  const results = valid ? rankCards(cards.filter(card => !noFee || card.annualFeeCents === 0), spending) : []
+  const winner = zeroSpend ? undefined : results[0]
+  const comparisons = winner ? results.slice(1) : results
+  const status = zeroSpend
+    ? `Zero spending. No-fee cards tie at $0.00 net per year.${noFee ? ' Only no-fee cards are shown.' : ' Cards with fees have negative net value equal to the fee charged.'}`
+    : winner
+      ? `${winner.card.name} leads with ${usd(winner.netCents)} estimated net annual value. ${results.length} cards ranked.`
+      : 'Complete the spending fields to compare.'
 
   function reset() {
     setInputs(demoInputs)
@@ -95,31 +102,30 @@ export function App() {
               <h3 id="spending-title">Monthly spending</h3>
               <button className="reset inline-flex items-center gap-2" type="button" onClick={reset}><RotateCcw size={15} aria-hidden="true" /> Reset example</button>
             </div>
-            <form noValidate onSubmit={event => {
-              event.preventDefault()
-              resultsHeading.current?.focus()
-            }}>
-              <div className="spend-fields grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {categories.map(([key, label], index) => {
-                  const Icon = icons[key]
-                  const error = amounts[index] === null
-                  return <div key={key}>
-                    <label htmlFor={key} className="flex items-center gap-2"><Icon size={16} aria-hidden="true" /> {label}</label>
-                    <div className="money-input">
-                      <span aria-hidden="true">$</span>
-                      <input id={key} type="text" inputMode="decimal" autoComplete="off" value={inputs[key]}
-                        aria-invalid={error} aria-describedby={error ? `${key}-error` : 'spending-units'}
-                        onChange={event => setInputs({ ...inputs, [key]: event.target.value })} />
-                    </div>
-                    {error && <p className="field-error" id={`${key}-error`}>Enter 0 to 1,000,000 with up to 2 decimal places.</p>}
+            <div className="spend-fields grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {categories.map(([key, label], index) => {
+                const Icon = icons[key]
+                const error = amounts[index] === null
+                return <div key={key}>
+                  <label htmlFor={key} className="flex items-center gap-2"><Icon size={16} aria-hidden="true" /> {label}</label>
+                  <div className="money-input">
+                    <span aria-hidden="true">$</span>
+                    <input id={key} type="text" inputMode="decimal" autoComplete="off" value={inputs[key]}
+                      aria-invalid={error} aria-describedby={error ? `${key}-error` : 'spending-units'}
+                      onChange={event => setInputs({ ...inputs, [key]: event.target.value })} />
                   </div>
-                })}
-              </div>
-              <p id="spending-units" className="fine-print">Monthly amounts in US dollars.</p>
-              <label className="preference flex items-center gap-3"><input type="checkbox" checked={noFee} onChange={event => setNoFee(event.target.checked)} /> Only show cards with no annual fee</label>
-              <div className="spend-total flex items-center justify-between gap-2"><span>Total monthly spending</span><strong>{valid ? usd(total) : '—'}</strong></div>
-              <button type="submit" className="compare flex w-full items-center justify-center gap-2">View recommendations <ArrowRight size={17} aria-hidden="true" /></button>
-            </form>
+                  {error && <p className="field-error" id={`${key}-error`}>Enter 0 to 1,000,000 with up to 2 decimal places.</p>}
+                </div>
+              })}
+            </div>
+            <p id="spending-units" className="fine-print">Monthly amounts in US dollars.</p>
+            <label className="preference flex items-center gap-3"><input type="checkbox" checked={noFee} onChange={event => setNoFee(event.target.checked)} /> Only show cards with no annual fee</label>
+            <div className="spend-total flex items-center justify-between gap-2"><span>Total monthly spending</span><strong>{valid ? usd(total) : '—'}</strong></div>
+            <p id="live-results-note" className="fine-print live-results-note">Recommendations update as you edit.</p>
+            <button type="button" className="compare flex w-full items-center justify-center gap-2"
+              aria-describedby="live-results-note" onClick={() => resultsHeading.current?.focus()}>
+              Jump to results <ArrowRight size={17} aria-hidden="true" />
+            </button>
           </section>
 
           <section className="panel results-panel" aria-labelledby="results-title">
@@ -128,8 +134,12 @@ export function App() {
               <p>By estimated net annual value</p>
               <p className="result-disclosure">Estimates, not financial advice. <a href="#methodology">View assumptions</a></p>
             </div>
-            <p className="sr-only" role="status">{winner ? `${winner.card.name} leads with ${usd(winner.netCents)} estimated net annual value. ${results.length} cards ranked.` : valid ? 'Add spending to compare.' : 'Complete the spending fields to compare.'}</p>
-            {winner ? <>
+            <p className="sr-only" role="status">{status}</p>
+            {zeroSpend && <div className="empty-state">
+              <h4>Zero-spend comparison</h4>
+              <p>All cards earn $0.00 in annual rewards. No-fee cards tie at $0.00 net per year. For cards with an annual fee, the net value is $0.00 minus the fee.</p>
+            </div>}
+            {winner && <>
               <article className="winner">
                 <div className="winner-label flex items-center gap-2"><BadgeCheck size={17} aria-hidden="true" /> TOP MATCH</div>
                 <div className="winner-main flex flex-wrap items-center justify-between gap-4">
@@ -142,19 +152,19 @@ export function App() {
                 </dl>
               </article>
               <Breakdown result={winner} />
-              <ol start={2} aria-label="Runner-up cards" className="runner-list">
-                {runnersUp.map(result => <li key={result.card.id}>
-                  <div className="runner-main flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3"><CardArt card={result.card} /><div><h4>{result.card.name}</h4><p>{usd(result.card.annualFeeCents)} annual fee</p></div></div>
-                    <div className="runner-value"><strong>{usd(result.netCents)}</strong><span>Net per year</span></div>
-                  </div>
-                  <Breakdown result={result} />
-                </li>)}
-              </ol>
-            </> : <div className="empty-state">
+            </>}
+            {valid ? <ol start={winner ? 2 : 1} aria-label={winner ? 'Runner-up cards' : 'Cards at zero spending'} className="runner-list">
+              {comparisons.map(result => <li key={result.card.id}>
+                <div className="runner-main flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3"><CardArt card={result.card} /><div><h4>{result.card.name}</h4><p>{usd(result.card.annualFeeCents)} annual fee</p></div></div>
+                  <div className="runner-value"><strong>{usd(result.netCents)}</strong><span>Net per year</span></div>
+                </div>
+                <Breakdown result={result} />
+              </li>)}
+            </ol> : <div className="empty-state">
               <Wallet size={27} aria-hidden="true" />
-              <h4>{valid ? 'Add spending to compare' : empty ? 'Enter monthly spending' : 'Check your spending amounts'}</h4>
-              <p>{valid ? 'With $0 in monthly spending, every card earns $0 in rewards and any annual fee would reduce net value.' : 'Use a valid dollar amount in each category. Enter 0 for any category without spending.'}</p>
+              <h4>{empty ? 'Enter monthly spending' : 'Check your spending amounts'}</h4>
+              <p>Use a valid dollar amount in each category. Enter 0 for any category without spending.</p>
             </div>}
           </section>
         </div>

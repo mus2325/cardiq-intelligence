@@ -120,3 +120,5 @@ nav a:hover, .site-footer a:hover { text-decoration: underline; }
 }
 .panel-heading .result-disclosure { font-size: 12px; }
 .result-disclosure a { text-decoration: underline; text-underline-offset: 2px; }
+.live-results-note { margin-top: 0; margin-bottom: 8px; }
+.empty-state + .runner-list { margin-top: 10px; }
