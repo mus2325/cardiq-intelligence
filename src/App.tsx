@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import {
   ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, ChevronDown,
   CreditCard, Fuel, Info, Layers3, Plane, RotateCcw, ShoppingBag, ShoppingBasket,
@@ -6,6 +6,11 @@ import {
 } from 'lucide-react'
 import { cards, demoSpending } from './data/fixtures'
 import { categories, classifyMonthlySpend, compareScenarios, type Card, type Category, type Spending } from './engine/rewards'
+
+import { Dashboard } from './intelligence/Dashboard'
+import { DemoDecision, LocalInspector } from './intelligence/LocalDemo'
+import { recordLocal, type Interaction, type LocalLog } from './intelligence/events'
+import './intelligence/intelligence.css'
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const usd = (cents: number) => money.format(cents / 100)
@@ -33,7 +38,7 @@ function ScenarioValues({ result }: { result: Result }) {
   </dl>
 }
 
-function ScenarioSummary({ comparison }: { comparison: Comparison }) {
+function ScenarioSummary({ comparison, inspect }: { comparison: Comparison; inspect?: () => void }) {
   const { cases, stability } = comparison
   const contenders = comparison.results.filter(result =>
     cases.some(({ leaders }) => leaders.some(leader => leader.card.id === result.card.id)),
@@ -52,13 +57,21 @@ function ScenarioSummary({ comparison }: { comparison: Comparison }) {
       {result.card.name} redeems at {redemptionPercent(result.low.redemptionBps)} in the low case and {redemptionPercent(result.high.redemptionBps)} in the high case.
       Its rewards move from {usd(result.low.grossCents)} to {usd(result.high.grossCents)} before the fixed {usd(result.card.annualFeeCents)} fee.
     </p>)}
+    <details className="scenario-inspection">
+      <summary onClick={event => {
+        if (!event.currentTarget.closest('details')?.open) inspect?.()
+      }}>Inspect scenario assumptions</summary>
+      <p>The same monthly amounts apply to every case. Cash-equivalent cards keep the same value, while a variable redemption multiplier changes earned rewards before the fixed fee.</p>
+    </details>
     {cases.some(({ leaders }) => leaders.length > 1) && <p>Cards that display the same leading value share the lead. The list is ordered by exact value, then lower fee and card ID.</p>}
   </section>
 }
 
-function Breakdown({ result }: { result: Result }) {
+function Breakdown({ result, onOpen }: { result: Result; onOpen?: () => void }) {
   return <details className="breakdown">
-    <summary className="flex items-center justify-between gap-2">Why this card? <ChevronDown size={17} aria-hidden="true" /></summary>
+    <summary className="flex items-center justify-between gap-2" onClick={event => {
+      if (!event.currentTarget.closest('details')?.open) onOpen?.()
+    }}>Why this card? <ChevronDown size={17} aria-hidden="true" /></summary>
     <div className="breakdown-content">
       <p>{result.topCategory
         ? `${result.topCategory.label} contributes the most in the base case, at ${usd(result.topCategory.rewardCents)} per year.`
@@ -85,7 +98,80 @@ function Breakdown({ result }: { result: Result }) {
   </details>
 }
 
+const views = [
+  ['explorer', 'Rewards explorer'],
+  ['intelligence', 'Product intelligence'],
+  ['inspector', 'Interaction inspector'],
+] as const
+type View = typeof views[number][0]
+
+function readView(): View {
+  const value = new URLSearchParams(window.location.search).get('view')
+  return value === 'intelligence' || value === 'inspector' ? value : 'explorer'
+}
+
 export function App() {
+  const [view, setView] = useState(readView)
+  const [log, setLog] = useState<LocalLog | null>(null)
+  const [localReset, setLocalReset] = useState(0)
+  const previousView = useRef(view)
+
+  useEffect(() => {
+    const onPopState = () => setView(readView())
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    if (view !== previousView.current) document.querySelector<HTMLElement>('#main h1')?.focus()
+    previousView.current = view
+  }, [view])
+
+  function record(interaction: Interaction) {
+    const now = Date.now()
+    setLog(current => recordLocal(current, interaction, now))
+  }
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, next: View) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    if (next === view) {
+      document.querySelector<HTMLElement>('#main h1')?.focus()
+      return
+    }
+    window.history.pushState(null, '', event.currentTarget.href)
+    setView(next)
+  }
+
+  return <>
+    <a className="skip-link" href="#main">Skip to content</a>
+    <header className="site-header">
+      <div className="shell app-nav">
+        <a href="?view=explorer" className="brand flex items-center gap-2" onClick={event => navigate(event, 'explorer')}>
+          <span className="brand-icon"><Layers3 size={19} aria-hidden="true" /></span> Card<span className="brand-iq">IQ</span>
+        </a>
+        <nav aria-label="Main navigation">
+          {views.map(([key, label]) => <a key={key} href={`?view=${key}`} aria-current={key === view ? 'page' : undefined} onClick={event => navigate(event, key)}>{label}</a>)}
+          {view === 'explorer' && <a href="#methodology">Methodology <ArrowUpRight size={13} aria-hidden="true" /></a>}
+        </nav>
+      </div>
+    </header>
+    <Explorer active={view === 'explorer'} log={log} localReset={localReset} record={record} />
+    {view === 'intelligence' && <Dashboard />}
+    {view === 'inspector' && <LocalInspector log={log} reset={() => {
+      setLog(null)
+      setLocalReset(current => current + 1)
+    }} />}
+    <footer className="site-footer"><div className="shell flex flex-wrap items-center justify-between gap-3"><span>CardIQ · Independent portfolio concept</span>{view === 'explorer' && <a href="#methodology">Demo / synthetic data <ArrowDownRight size={14} aria-hidden="true" /></a>}</div></footer>
+  </>
+}
+
+function Explorer({ active, log, localReset, record }: {
+  active: boolean
+  log: LocalLog | null
+  localReset: number
+  record: (interaction: Interaction) => void
+}) {
   const [inputs, setInputs] = useState(demoInputs)
   const [noFee, setNoFee] = useState(false)
   const spendingInputs = useRef<Partial<Record<Category, HTMLInputElement | null>>>({})
@@ -129,26 +215,21 @@ export function App() {
     setNoFee(false)
   }
 
-  return <>
-    <a className="skip-link" href="#main">Skip to content</a>
-    <header className="site-header">
-      <div className="shell flex items-center justify-between gap-3">
-        <a href="#" className="brand flex items-center gap-2">
-          <span className="brand-icon"><Layers3 size={19} aria-hidden="true" /></span> Card<span className="brand-iq">IQ</span>
-        </a>
-        <nav aria-label="Main navigation" className="flex items-center gap-4 sm:gap-7">
-          <a className="nav-explore" href="#explorer">Rewards explorer</a>
-          <a href="#methodology">Methodology <ArrowUpRight size={13} aria-hidden="true" /></a>
-        </nav>
-      </div>
-    </header>
-    <main id="main" className="shell">
+  function recordExposure(engagement?: 'explanation_opened' | 'scenario_inspected') {
+    record({ name: 'explorer_started' })
+    record({ name: 'recommendation_viewed' })
+    if (engagement) record({ name: engagement })
+  }
+
+  const canRecordResults = !!comparison && !zeroSpend
+  return <main id={active ? 'main' : undefined} className="shell" hidden={!active}>
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <div className="demo-pill"><span /> Demo / synthetic data</div>
-          <h1 id="hero-title">Find the card that<br className="hidden sm:block" /> <em>fits your spend.</em></h1>
+          <h1 id="hero-title" tabIndex={-1}>Find the card that<br className="hidden sm:block" /> <em>fits your spend.</em></h1>
           <p>Compare fictional credit cards by estimated yearly rewards after fees. See how each dollar of spending adds up.</p>
-          <a className="hero-action inline-flex items-center gap-3" href="#explorer">Find my best card <ArrowDown size={18} aria-hidden="true" /></a>
+          <p id="local-disclosure" className="local-disclosure">Demo interactions stay in this tab’s memory. Spending amounts are excluded from the event log.</p>
+          <a className="hero-action inline-flex items-center gap-3" href="#explorer" aria-describedby="local-disclosure" onClick={() => record({ name: 'explorer_started' })}>Find my best card <ArrowDown size={18} aria-hidden="true" /></a>
         </div>
         <div className="hero-art"><CardArt card={cards[0]} hero /><span className="art-caption" aria-hidden="true">ILLUSTRATIVE CARD</span></div>
       </section>
@@ -177,7 +258,10 @@ export function App() {
                     <input id={key} type="text" inputMode="decimal" autoComplete="off" value={inputs[key]}
                       ref={element => { spendingInputs.current[key] = element }}
                       aria-invalid={error} aria-describedby={error ? `${key}-error` : missing ? `${key}-unknown` : 'spending-units'}
-                      onChange={event => setInputs({ ...inputs, [key]: event.target.value })} />
+                      onChange={event => {
+                        record({ name: 'explorer_started' })
+                        setInputs({ ...inputs, [key]: event.target.value })
+                      }} />
                   </div>
                   {missing && <p className="fine-print" id={`${key}-unknown`}>Unknown. Enter an amount or 0.</p>}
                   {error && <p className="field-error" id={`${key}-error`}>Enter 0 to 1,000,000 with up to 2 decimal places.</p>}
@@ -189,7 +273,10 @@ export function App() {
             <div className="spend-total flex items-center justify-between gap-2"><span>Total monthly spending</span><strong>{valid ? usd(total) : '—'}</strong></div>
             <p id="live-results-note" className="fine-print live-results-note">Recommendations update as you edit.</p>
             <button type="button" className="compare flex w-full items-center justify-center gap-2"
-              aria-describedby="live-results-note" onClick={() => resultsHeading.current?.focus()}>
+              aria-describedby="live-results-note" onClick={() => {
+                if (canRecordResults) recordExposure()
+                resultsHeading.current?.focus()
+              }}>
               Jump to results <ArrowRight size={17} aria-hidden="true" />
             </button>
           </section>
@@ -222,9 +309,9 @@ export function App() {
                 </dl>
                 <ScenarioValues result={winner} />
               </article>
-              <Breakdown result={winner} />
+              <Breakdown result={winner} onOpen={() => recordExposure('explanation_opened')} />
             </>}
-            {comparison && <ScenarioSummary comparison={comparison} />}
+            {comparison && <ScenarioSummary comparison={comparison} inspect={canRecordResults ? () => recordExposure('scenario_inspected') : undefined} />}
             {comparison ? <ol start={winner ? 2 : 1} aria-label={winner ? 'Runner-up cards' : zeroSpend ? 'Cards at zero spending' : 'Base-case comparison'} className="runner-list">
               {comparisons.map(result => <li key={result.card.id}>
                 <div className="runner-main flex items-center justify-between gap-3">
@@ -232,7 +319,7 @@ export function App() {
                   <div className="runner-value"><strong>{usd(result.netCents)}</strong><span>Net per year</span></div>
                 </div>
                 <ScenarioValues result={result} />
-                <Breakdown result={result} />
+                <Breakdown result={result} onOpen={canRecordResults ? () => recordExposure('explanation_opened') : undefined} />
               </li>)}
             </ol> : valid ? <div className="empty-state">
               <h4>No matching cards</h4>
@@ -246,6 +333,7 @@ export function App() {
                 Go to the first {invalid ? 'invalid' : 'missing'} amount
               </button>}
             </div>}
+            {canRecordResults && <DemoDecision key={localReset} log={log} record={record} />}
           </section>
         </div>
       </section>
@@ -259,7 +347,5 @@ export function App() {
           <p className="disclosures"><strong>Estimates, not financial advice.</strong> <strong>Does not assess eligibility or credit approval.</strong> All cards and example amounts are fictional.</p>
         </div>
       </section>
-    </main>
-    <footer className="site-footer"><div className="shell flex flex-wrap items-center justify-between gap-3"><span>CardIQ · Independent portfolio concept</span><a href="#methodology">Demo / synthetic data <ArrowDownRight size={14} aria-hidden="true" /></a></div></footer>
-  </>
+  </main>
 }
